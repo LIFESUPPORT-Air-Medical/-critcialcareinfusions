@@ -1,6 +1,6 @@
 // Critical care infusions widget — offline service worker (PCR App Standards section 2).
 // Bump the version on EVERY change to index.html, e.g. infusions-v1 -> infusions-v2.
-var CACHE = 'infusions-v2';
+var CACHE = 'infusions-v3';
 var FILES = ['./', './index.html', './JotFormCustomWidget.min.js'];
 
 self.addEventListener('install', function (e) {

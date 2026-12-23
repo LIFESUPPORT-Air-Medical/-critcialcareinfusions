@@ -100,7 +100,7 @@ select:focus{outline:2px solid var(--accent);outline-offset:-1px;border-color:va
   var grid = $('grid'), scrollEl = $('scroll'), statusEl = $('status'), root = $('root');
   var previewEl = $('preview'), noneBox = $('none'), noneWrap = $('noneWrap'), actions = $('actions');
 
-  var uid = 0, tried = false, booted = false, lastH = 0, sendTimer = null, mode = 'text', showPreview = true;
+  var uid = 0, tried = false, booted = false, lastH = 0, sendTimer = null, mode = 'image', showPreview = true;
   var state = { recTz: null, rcvTz: null, none: false, infs: [], cols: [] };
 
   /* ---------- Small helpers ---------- */
@@ -245,6 +245,7 @@ select:focus{outline:2px solid var(--accent);outline-offset:-1px;border-color:va
     var sx = scrollEl.scrollLeft;
 
     noneBox.checked = state.none;
+    scrollEl.classList.toggle('off', state.none);
     noneWrap.classList.toggle('off', anyEntries());
     actions.classList.toggle('off', state.none);
     grid.textContent = '';
@@ -395,7 +396,7 @@ select:focus{outline:2px solid var(--accent);outline-offset:-1px;border-color:va
     var C = { tz: 0, details: 0, route: 0, dt: 0, future: 0, noentry: 0, unit: 0, pair: 0, nums: 0, init: 0 };
     var recSel = $('recTz'), rcvSel = $('rcvTz');
     [[recSel, state.recTz], [rcvSel, state.rcvTz]].forEach(function (z) {
-      var miss = z[1] == null; if (miss) C.tz++;
+      var miss = !state.none && z[1] == null; if (miss) C.tz++;
       if (z[0]) { z[0].classList.toggle('missing', miss); z[0].classList.toggle('need', miss); }
     });
     var tzm = $('tzmsg'); if (tzm) tzm.textContent = C.tz ? 'Time zone required' : '';
@@ -516,9 +517,9 @@ select:focus{outline:2px solid var(--accent);outline-offset:-1px;border-color:va
     return p.join(' ; ');
   }
   function serialize() {
+    if (state.none) return 'No critical care infusions.';
     var lines = ['Record time zone: ' + (tzName(state.recTz) || 'not selected'),
                  'Receiving facility time zone: ' + (tzName(state.rcvTz) || 'not selected')];
-    if (state.none) { lines.push('No critical care infusions.'); return lines.join('\n'); }
     var infs = usedInfs(), cols = usedCols();
     lines.push('Infusions:');
     infs.forEach(function (f, i) {
@@ -582,8 +583,8 @@ select:focus{outline:2px solid var(--accent);outline-offset:-1px;border-color:va
 
   // Plain HTML table mode: no styling, as Jotform requires.
   function htmlTable() {
-    var cols = usedCols(), infs = usedInfs(), out = '<b>' + APP + ' (times ' + (tzName(state.recTz) || '—') + ')</b> &nbsp; Receiving facility ' + (tzName(state.rcvTz) || '—') + '<br>';
-    if (state.none) return out + 'No critical care infusions.';
+    var cols = usedCols(), infs = usedInfs(), out = '<p><b>' + APP + ' (times ' + (tzName(state.recTz) || '—') + ')</b> &nbsp; Receiving facility ' + (tzName(state.rcvTz) || '—') + '</p>';
+    if (state.none) return '<p><b>' + APP + '</b></p><table border="1" cellpadding="4" cellspacing="0" width="100%"><tr><td><b>No critical care infusions were given.</b></td></tr></table>';
     function e(s) { return String(s).replace(/[&<>]/g, function (ch) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;' }[ch]; }); }
     for (var s = 0; s < Math.max(cols.length, 1); s += BLOCK) {
       var blk = cols.slice(s, s + BLOCK), cells = function (fn) { var h = ''; for (var i = 0; i < BLOCK; i++) h += '<td width="13%">' + (blk[i] ? fn(blk[i]) : '') + '</td>'; return h; };
@@ -603,13 +604,40 @@ select:focus{outline:2px solid var(--accent);outline-offset:-1px;border-color:va
 
   // Image mode and preview: section 6.6 PDF styling.
   function fit(x, t, w) { t = String(t || ''); if (x.measureText(t).width <= w) return t; while (t && x.measureText(t + '…').width > w) t = t.slice(0, -1); return t + '…'; }
-  function drawPdf() {
+  var PDF_FONT = '-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif';
+  function blockCount() { return state.none ? 1 : Math.max(1, Math.ceil(usedCols().length / BLOCK)); }
+  // "No critical care infusions": the grid frame with one row, and no time zone notes (as the MAR).
+  function drawNone() {
+    var W = 760, LBL = 170, HEAD = 42, ROW = 36, TITLE = 30, S = 2, F = PDF_FONT, top = TITLE;
+    var H = TITLE + HEAD + ROW + 2;
+    var cv = document.createElement('canvas'); cv.width = W * S; cv.height = Math.ceil(H * S);
+    var x = cv.getContext('2d'); x.scale(S, S);
+    x.fillStyle = '#fff'; x.fillRect(0, 0, W, H); x.textBaseline = 'middle';
+    x.font = '600 16px ' + F; x.fillStyle = '#000'; x.fillText(APP, 0, 14);
+    x.fillStyle = '#e9eef2'; x.fillRect(0, top, W, HEAD);
+    x.fillStyle = '#000'; x.font = '600 13px ' + F; x.fillText('Infusion', 6, top + HEAD / 2);
+    x.font = '12px ' + F; x.fillStyle = '#444'; x.fillText('No administration times recorded', LBL + 6, top + HEAD / 2);
+    x.fillStyle = '#000'; x.font = '13px ' + F; x.fillText('Infusion', 6, top + HEAD + ROW / 2);
+    x.font = '600 13px ' + F; x.fillText('No critical care infusions were given.', LBL + 6, top + HEAD + ROW / 2);
+    x.strokeStyle = '#7a8792'; x.lineWidth = 1;
+    x.strokeRect(0.5, top + 0.5, W - 1, HEAD + ROW);
+    x.beginPath(); x.moveTo(LBL + 0.5, top); x.lineTo(LBL + 0.5, top + HEAD + ROW);
+    x.moveTo(0, top + HEAD + 0.5); x.lineTo(W, top + HEAD + 0.5); x.stroke();
+    return cv.toDataURL('image/png');
+  }
+  // All blocks (preview), or just one block (one PDF image per block).
+  function drawPdf(onlyBlock) {
+    if (state.none) return onlyBlock ? '' : drawNone();
     var cols = usedCols(), infs = usedInfs();
-    var W = 760, LBL = 170, CW = (W - LBL) / BLOCK, HEAD = 58, ROW = 36, INIT = 30, RCV = 54, GAP = 22, TITLE = 30, BL = 20, S = 2;
-    var F = '-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif';
-    var nB = state.none ? 0 : Math.max(1, Math.ceil(cols.length / BLOCK)), rows = Math.max(1, infs.length);
+    var W = 760, LBL = 170, CW = (W - LBL) / BLOCK, HEAD = 58, ROW = 50, INIT = 30, RCV = 54, GAP = 22, TITLE = 30, BL = 20, S = 2;
+    var F = PDF_FONT;
+    var total = blockCount(), list = [];
+    if (onlyBlock == null) { for (var q = 0; q < total; q++) list.push(q); }
+    else if (onlyBlock < total) list.push(onlyBlock);
+    else return '';
+    var nB = list.length, rows = Math.max(1, infs.length);
     var gridH = HEAD + ROW * rows + INIT + RCV;
-    var H = TITLE + (state.none ? 24 : nB * (BL + gridH) + (nB - 1) * GAP) + 2;
+    var H = TITLE + nB * (BL + gridH) + (nB - 1) * GAP + 2;
     var cv = document.createElement('canvas'); cv.width = W * S; cv.height = Math.ceil(H * S);
     var x = cv.getContext('2d'); x.scale(S, S);
     x.fillStyle = '#fff'; x.fillRect(0, 0, W, H); x.textBaseline = 'middle';
@@ -617,10 +645,10 @@ select:focus{outline:2px solid var(--accent);outline-offset:-1px;border-color:va
     x.font = '600 16px ' + F; x.fillStyle = '#000'; x.fillText(title, 0, 14);
     var tw = x.measureText(title).width;
     x.font = '12px ' + F; x.fillStyle = '#1b5e7a'; x.fillText('Receiving facility ' + (tzName(state.rcvTz) || '—'), tw + 12, 15);
-    if (state.none) { x.font = '13px ' + F; x.fillStyle = '#000'; x.fillText('No critical care infusions.', 0, TITLE + 10); return cv.toDataURL('image/png'); }
 
-    for (var b = 0; b < nB; b++) {
-      var y0 = TITLE + b * (BL + gridH + GAP), top = y0 + BL, blk = cols.slice(b * BLOCK, (b + 1) * BLOCK);
+    for (var n = 0; n < nB; n++) {
+      var b = list[n];
+      var y0 = TITLE + n * (BL + gridH + GAP), top = y0 + BL, blk = cols.slice(b * BLOCK, (b + 1) * BLOCK);
       x.font = '12px ' + F; x.fillStyle = '#444'; x.fillText('Times ' + (b * BLOCK + 1) + '–' + (b * BLOCK + BLOCK), 0, y0 + BL / 2);
       x.fillStyle = '#e9eef2'; x.fillRect(0, top, W, HEAD);
       var iy = top + HEAD + ROW * rows;
@@ -639,12 +667,17 @@ select:focus{outline:2px solid var(--accent);outline-offset:-1px;border-color:va
         var ry = top + HEAD + r * ROW;
         x.fillStyle = '#000'; x.font = '13px ' + F; x.fillText(fit(x, f.name, LBL - 12), 6, ry + 12);
         x.fillStyle = '#555'; x.font = '11px ' + F; x.fillText(fit(x, prepText(f) + ' · ' + f.route, LBL - 12), 6, ry + 27);
+        x.fillText('Dose / rate', 6, ry + 41);
         blk.forEach(function (c, i) {
           var v = f.cells[c.id]; if (!cellHas(v)) return;
-          var cx = LBL + i * CW + 6;
-          x.fillStyle = '#000'; x.font = '13px ' + F; x.fillText(fit(x, filled(v.dose) ? v.dose + ' ' + v.unit : '', CW - 12), cx, ry + 12);
+          var cx = LBL + i * CW + 5, cw = CW - 9;
+          // dose drops to 12px, then 11px, when the unit is long (section 10)
+          var dt = filled(v.dose) ? v.dose + ' ' + v.unit : '', fs = 13;
+          x.fillStyle = '#000'; x.font = fs + 'px ' + F;
+          while (fs > 11 && x.measureText(dt).width > cw) { fs--; x.font = fs + 'px ' + F; }
+          x.fillText(fit(x, dt, cw), cx, ry + 14);
           x.fillStyle = '#555'; x.font = '11px ' + F;
-          x.fillText(fit(x, filled(v.rate) ? 'Rate ' + v.rate + ' ' + v.runit : '', CW - 12), cx, ry + 27);
+          x.fillText(fit(x, filled(v.rate) ? v.rate + ' ' + v.runit : '', cw), cx, ry + 34);
         });
       });
       x.fillStyle = '#000'; x.font = '700 13px ' + F; x.textAlign = 'center';
@@ -671,19 +704,113 @@ select:focus{outline:2px solid var(--accent);outline-offset:-1px;border-color:va
     return cv.toDataURL('image/png');
   }
 
+  /* ---------- Images for the PDF: Jotform's "imagelinks" widget metadata, one image per block (7.4) ---------- */
+  // Each block is its own image, so a PDF page break can only fall between blocks.
+  // The first image also carries the record's data, so drafts and edited submissions reopen.
+  function imageOutput() {
+    if (!state.none && !usedCols().length) return serialize(); // nothing charted yet: keep the time zones for drafts
+    var n = blockCount(), items = [];
+    for (var b = 0; b < n; b++) {
+      var url = drawPdf(b);
+      if (!url) continue;
+      if (b === 0) url = embedData(url, serialize());
+      var first = b * BLOCK + 1;
+      items.push({ name: state.none ? 'Infusions_none_given.png' : 'Infusions_times_' + first + '-' + (first + BLOCK - 1) + '.png', base64: url });
+    }
+    if (!items.length) return '';
+    try {
+      if (window.JFCustomWidgetUtils && JFCustomWidgetUtils.buildMetadata) return JFCustomWidgetUtils.buildMetadata('imagelinks', items);
+    } catch (e) {}
+    return JSON.stringify({ widget_metadata: { type: 'imagelinks', value: items } });
+  }
+  function readMetadata(v) {
+    try {
+      if (window.JFCustomWidgetUtils && JFCustomWidgetUtils.hasMetadata && JFCustomWidgetUtils.hasMetadata(v)) return JFCustomWidgetUtils.extractMetadata(v);
+    } catch (e) {}
+    try { var o = JSON.parse(v); if (o && o.widget_metadata && o.widget_metadata.value) return o.widget_metadata.value; } catch (e) {}
+    return null;
+  }
+  function jotformOrigin() {
+    try { if (document.referrer) return new URL(document.referrer).origin; } catch (e) {}
+    return 'https://www.jotform.com';
+  }
+
+  // Record data stored inside the PNG (tEXt chunk "infusions-data"), as the MAR does.
+  var CRC_T = (function () {
+    var t = [];
+    for (var n = 0; n < 256; n++) { var c = n; for (var k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; }
+    return t;
+  })();
+  function crc32(b) { var c = 0xFFFFFFFF; for (var i = 0; i < b.length; i++) c = CRC_T[(c ^ b[i]) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+  function b64ToBytes(b64) { var s = atob(b64), a = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return a; }
+  function bytesToB64(a) { var s = ''; for (var i = 0; i < a.length; i += 0x8000) s += String.fromCharCode.apply(null, a.subarray(i, i + 0x8000)); return btoa(s); }
+  var DATA_KEY = 'infusions-data';
+  function embedData(dataUrl, text) {
+    try {
+      var png = b64ToBytes(dataUrl.split(',')[1]);
+      var val = bytesToB64(new TextEncoder().encode(text || ''));
+      var typed = new Uint8Array(4 + DATA_KEY.length + 1 + val.length), i, o = 0;
+      [116, 69, 88, 116].forEach(function (v) { typed[o++] = v; });           // "tEXt"
+      for (i = 0; i < DATA_KEY.length; i++) typed[o++] = DATA_KEY.charCodeAt(i);
+      typed[o++] = 0;
+      for (i = 0; i < val.length; i++) typed[o++] = val.charCodeAt(i);
+      var len = typed.length - 4;
+      var chunk = new Uint8Array(12 + len), dv = new DataView(chunk.buffer);
+      dv.setUint32(0, len); chunk.set(typed, 4); dv.setUint32(8 + len, crc32(typed));
+      var at = 33; // right after the PNG signature and IHDR chunk
+      var out = new Uint8Array(png.length + chunk.length);
+      out.set(png.subarray(0, at)); out.set(chunk, at); out.set(png.subarray(at), at + chunk.length);
+      return 'data:image/png;base64,' + bytesToB64(out);
+    } catch (e) { return dataUrl; }
+  }
+  function extractData(bytes) {
+    var dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), p = 8;
+    while (p + 8 <= bytes.length) {
+      var len = dv.getUint32(p);
+      var type = String.fromCharCode(bytes[p + 4], bytes[p + 5], bytes[p + 6], bytes[p + 7]);
+      if (type === 'tEXt') {
+        var d = bytes.subarray(p + 8, p + 8 + len), z = d.indexOf(0);
+        if (z > 0 && String.fromCharCode.apply(null, d.subarray(0, z)) === DATA_KEY) {
+          return new TextDecoder().decode(b64ToBytes(String.fromCharCode.apply(null, d.subarray(z + 1))));
+        }
+      }
+      if (type === 'IEND') break;
+      p += 12 + len;
+    }
+    return null;
+  }
+  function fromBytes(buf) { var t = extractData(new Uint8Array(buf)); return t ? parse(t) : false; }
+  // Reload a saved value: text, html with hidden data, imagelinks metadata, an image, or a link Jotform made from it.
+  function restore(v) {
+    if (!v || typeof v !== 'string') return Promise.resolve(false);
+    var items = readMetadata(v);
+    if (items && items.length) {
+      var it = items[0] || {};
+      if (it.base64) { try { return Promise.resolve(fromBytes(b64ToBytes(String(it.base64).split(',')[1]).buffer)); } catch (e) { return Promise.resolve(false); } }
+      if (it.url) {
+        var u = /^https?:/i.test(it.url) ? it.url : jotformOrigin() + it.url;
+        return fetch(u, { credentials: 'include' }).then(function (r) { return r.arrayBuffer(); }).then(fromBytes).catch(function () { return false; });
+      }
+      return Promise.resolve(false);
+    }
+    if (/^data:image\/png/i.test(v)) { try { return Promise.resolve(fromBytes(b64ToBytes(v.split(',')[1]).buffer)); } catch (e) { return Promise.resolve(false); } }
+    if (/^https?:/i.test(v)) return fetch(v).then(function (r) { return r.arrayBuffer(); }).then(fromBytes).catch(function () { return false; });
+    return Promise.resolve(parse(v));
+  }
+
   function outputValue() {
-    if (mode === 'image') return drawPdf();
+    if (mode === 'image') return imageOutput();
     if (mode === 'html') return htmlTable() + '<!--PCRDATA:' + encodeURIComponent(JSON.stringify(state)) + '-->';
     return serialize();
   }
 
-  /* ---------- Settings: output = text (default) | html | image ---------- */
+  /* ---------- Settings: output = image (default) | text | html ---------- */
   function readSettings() {
     var o;
     try { o = new URLSearchParams(location.search).get('output'); } catch (e) {}
     try { if (window.JFCustomWidget && JFCustomWidget.getWidgetSetting) o = JFCustomWidget.getWidgetSetting('output') || o; } catch (e) {}
-    o = String(o || 'text').toLowerCase();
-    mode = (o === 'html' || o === 'image') ? o : 'text';
+    o = String(o || 'image').toLowerCase();
+    mode = (o === 'text' || o === 'html') ? o : 'image';
   }
 
   /* ---------- Preview, sending, sizing ---------- */
@@ -740,13 +867,21 @@ select:focus{outline:2px solid var(--accent);outline-offset:-1px;border-color:va
     JFCustomWidget.subscribe('ready', function (data) {
       readSettings();
       var v = data && data.value;
-      if (v && !/^(data:image|https?:)/i.test(v)) { parse(v); sortCols(); }
-      render(); refreshPreview(); lastH = 0; resize();
+      render();
+      restore(v).then(function (ok) {
+        if (ok) sortCols();
+        render(); refreshPreview();
+        if (!ok && v && (/^(data:image|https?:)/i.test(v) || readMetadata(v))) {
+          statusEl.textContent = 'The saved record could not be reloaded here. The submitted copy is unchanged.';
+          statusEl.className = 'status bad';
+        }
+        lastH = 0; resize();
+      });
     });
     JFCustomWidget.subscribe('submit', function () {
       tried = true;
       var ok = validate() && (state.none || anyEntries());
-      JFCustomWidget.sendSubmit({ valid: ok, value: outputValue() });
+      JFCustomWidget.sendSubmit({ valid: ok, value: ok ? outputValue() : serialize() });
     });
   };
 
